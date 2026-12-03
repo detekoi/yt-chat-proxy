@@ -1,6 +1,6 @@
 module github.com/detekoi/yt-chat-proxy
 
-go 1.24
+go 1.26
 
 require nhooyr.io/websocket v1.8.7
 

@@ -21,7 +21,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.26'
 
       - name: Run unit tests
         run: go test -v ./...
@@ -32,14 +32,27 @@ jobs:
 
     steps:
       - name: Deploy to VPS via SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script: |
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          SSH_TMP="$(mktemp -d)"
+          trap 'rm -rf "$SSH_TMP"' EXIT
+          KEY_FILE="$SSH_TMP/id_deploy"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          ssh \
+            -i "$KEY_FILE" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=30 \
+            "${VPS_USER}@${VPS_HOST}" 'bash -se' <<'EOF'
             cd /opt/yt-chat-proxy
             git pull origin main
+            docker compose -f docker-compose.prod.yml pull caddy
             docker compose -f docker-compose.prod.yml build --no-cache
             docker compose -f docker-compose.prod.yml up -d
             docker image prune -f
+          EOF
