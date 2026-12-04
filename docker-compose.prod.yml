@@ -18,6 +18,18 @@ services:
     restart: unless-stopped
     environment:
       - PORT=8080
+      # AltStream ingest. Values come from the host .env file (not in git).
+      # Leave the two secrets empty to keep AltStream off.
+      - ALTSTREAM_API_BASE=${ALTSTREAM_API_BASE:-}
+      - ALTSTREAM_ADMIN_SECRET=${ALTSTREAM_ADMIN_SECRET:-}
+      - ALTSTREAM_WEBHOOK_SECRET=${ALTSTREAM_WEBHOOK_SECRET:-}
+      - ALTSTREAM_READ_TOKEN=${ALTSTREAM_READ_TOKEN:-}
+      - ALTSTREAM_CALLBACK_SAGE=${ALTSTREAM_CALLBACK_SAGE:-}
+      - ALTSTREAM_CALLBACK_TTS=${ALTSTREAM_CALLBACK_TTS:-}
+      - ALTSTREAM_STORE_PATH=${ALTSTREAM_STORE_PATH:-/data/altstream-subscriptions.json}
+    volumes:
+      # Keeps the AltStream subscription list across restarts and redeploys.
+      - proxy_data:/data
     expose:
       - "8080"
     logging:
@@ -29,3 +41,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  proxy_data:

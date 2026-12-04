@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/detekoi/yt-chat-proxy/internal/hub"
 	"nhooyr.io/websocket"
@@ -19,6 +20,18 @@ type Server struct {
 	// isStreaming, when set, reports whether the poller for a target is already
 	// attached to a live chat, so a late-joining client can be told immediately.
 	isStreaming func(target string) bool
+	// altstream serves the AltStream admin API under /altstream/. When nil the
+	// feature is disabled and those routes answer 503.
+	altstream http.Handler
+	// altstreamStatus, when set, is included in /health as "altstream".
+	altstreamStatus func() any
+}
+
+// SetAltStream registers the AltStream admin handler (nil = disabled) and
+// its /health status provider.
+func (s *Server) SetAltStream(handler http.Handler, status func() any) {
+	s.altstream = handler
+	s.altstreamStatus = status
 }
 
 // SetStreamingFunc registers a predicate used to tell late-joining clients that
@@ -42,7 +55,13 @@ func New(h *hub.Hub) *Server {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-    // Add CORS headers broadly for Dev overlay testing
+	// The AltStream admin API is server-to-server only: no CORS headers.
+	if r.URL.Path == "/altstream" || strings.HasPrefix(r.URL.Path, "/altstream/") {
+		s.handleAltStream(w, r)
+		return
+	}
+
+	// Add CORS headers broadly for Dev overlay testing
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -59,6 +78,16 @@ func (s *Server) routes() {
 	s.router.HandleFunc("GET /ws", s.handleWS())
 }
 
+func (s *Server) handleAltStream(w http.ResponseWriter, r *http.Request) {
+	if s.altstream == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"altstream disabled"}` + "\n"))
+		return
+	}
+	s.altstream.ServeHTTP(w, r)
+}
+
 func (s *Server) handleHealth() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -69,6 +98,9 @@ func (s *Server) handleHealth() http.HandlerFunc {
 		}
 		if s.pollerStatus != nil {
 			body["pollers"] = s.pollerStatus()
+		}
+		if s.altstreamStatus != nil {
+			body["altstream"] = s.altstreamStatus()
 		}
 		if err := json.NewEncoder(w).Encode(body); err != nil {
 			slog.Error("health encode error", "err", err)

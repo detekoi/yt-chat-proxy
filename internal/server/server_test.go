@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -203,5 +204,46 @@ func TestWSEndpoint(t *testing.T) {
 
 	if receivedMsg["type"] != "message" || receivedMsg["message"] != "hello world" {
 		t.Errorf("unexpected broadcast message received: %v", receivedMsg)
+	}
+}
+
+func TestAltStreamRoutesDisabledByDefault(t *testing.T) {
+	srv := New(hub.New(nil, nil))
+	for _, method := range []string{"GET", "PUT", "DELETE", "OPTIONS"} {
+		req := httptest.NewRequest(method, "/altstream/subscriptions", nil)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != 503 {
+			t.Errorf("%s: expected 503 when AltStream is disabled, got %d", method, rr.Code)
+		}
+		if rr.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s: AltStream routes must not send CORS headers", method)
+		}
+	}
+}
+
+func TestAltStreamHandlerAndHealth(t *testing.T) {
+	srv := New(hub.New(nil, nil))
+	var hit bool
+	srv.SetAltStream(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusTeapot)
+	}), func() any { return map[string]any{"enabled": true} })
+
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, httptest.NewRequest("PUT", "/altstream/subscriptions/sage/x", nil))
+	if !hit || rr.Code != http.StatusTeapot {
+		t.Errorf("expected request to reach the AltStream handler, got %d", rr.Code)
+	}
+
+	rr = httptest.NewRecorder()
+	srv.ServeHTTP(rr, httptest.NewRequest("GET", "/health", nil))
+	var body map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	as, ok := body["altstream"].(map[string]any)
+	if !ok || as["enabled"] != true {
+		t.Errorf("expected altstream section in health, got %s", rr.Body.String())
 	}
 }
