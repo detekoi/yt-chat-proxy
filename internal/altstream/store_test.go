@@ -96,7 +96,7 @@ func TestStoreCorruptFileIsAnError(t *testing.T) {
 }
 
 func TestNormalizeChannel(t *testing.T) {
-	cases := map[string]bool{"Elouyn": true, "@letsgoashe": true, "a_b-c.d": true, "": false, "bad/slash": false, "has space": false, "x:y": false}
+	cases := map[string]bool{"Elouyn": true, "@parfaitfair": true, "a_b-c.d": true, "": false, "bad/slash": false, "has space": false, "x:y": false}
 	for in, want := range cases {
 		if _, ok := normalizeChannel(in); ok != want {
 			t.Errorf("normalizeChannel(%q) ok=%v, want %v", in, ok, want)
